@@ -1,0 +1,22 @@
+{
+  "name": "koishi-plugin-shell-pro",
+  "description": "功能强大的 Koishi 终端命令执行插件，支持完整编码、命令别名和安全白名单。",
+  "version": "0.0.1",
+  "main": "lib/index.js",
+  "typings": "lib/index.d.ts",
+  "files": [
+    "lib",
+    "dist"
+  ],
+  "license": "MIT",
+  "scripts": {},
+  "keywords": [
+    "chatbot",
+    "koishi",
+    "plugin"
+  ],
+  "devDependencies": {},
+  "peerDependencies": {
+    "koishi": "^4.18.7"
+  }
+}
