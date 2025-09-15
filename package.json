@@ -1,22 +1,34 @@
 {
   "name": "koishi-plugin-shell-pro",
-  "description": "功能强大的 Koishi 终端命令执行插件，支持完整编码、命令别名和安全白名单。",
-  "version": "0.0.1",
+  "description": "通过指令在服务器执行终端命令的插件。",
+  "version": "1.0.4",
+  "homepage": "https://github.com/YuzuharaYuka/koishi-plugin-shell-pro",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YuzuharaYuka/koishi-plugin-shell-pro.git"
+  },
   "main": "lib/index.js",
   "typings": "lib/index.d.ts",
   "files": [
-    "lib",
-    "dist"
+    "lib"
   ],
   "license": "MIT",
-  "scripts": {},
   "keywords": [
     "chatbot",
     "koishi",
-    "plugin"
+    "plugin",
+    "powershell",
+    "terminal",
+    "encoding",
+    "cmd",
+    "exec"
   ],
-  "devDependencies": {},
+  "dependencies": {
+    "iconv-lite": "^0.7.0",
+    "uuid": "^11.1.0"
+  },
   "peerDependencies": {
+    "@koishijs/plugin-admin": "*",
     "koishi": "^4.18.7"
   }
 }
