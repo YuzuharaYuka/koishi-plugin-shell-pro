@@ -1,125 +1,413 @@
-// src/config.ts
-import { Schema, Time } from 'koishi'
+import { Schema } from 'koishi'
+import { defaultShell } from './core/shell'
+import {
+  DEFAULT_ALIASES,
+  DEFAULT_COMMAND_ENCODINGS,
+  DEFAULT_WHITELIST,
+} from './constants'
+import type { LoggerLike } from './types'
 
-const recommendedEncodingsWithOptions = [
-  { value: 'utf8', desc: '通用标准' },
-  { value: 'gbk', desc: '简中 (Win默认)' },
-  { value: 'gb18030', desc: '简中 (新版)' },
-  { value: 'big5', desc: '繁中' },
-  { value: 'shift_jis', desc: '日语' },
-  { value: 'euc-kr', desc: '韩语' },
-  { value: 'windows-1252', desc: '西欧 (Win)' },
-  { value: 'windows-1251', desc: '西里尔 (Win)' },
-  { value: 'koi8-r', desc: '西里尔 (KOI8)' },
+const ENCODING_OPTIONS = [
+  'utf8',
+  'gbk',
+  'gb18030',
+  'big5',
+  'shift_jis',
+  'euc-kr',
+  'windows-1252',
+  'windows-1251',
+  'koi8-r',
 ]
 
-export interface Superuser {
+const platformAliases = () => {
+  if (process.platform === 'win32') return DEFAULT_ALIASES.win32
+  if (process.platform === 'darwin') return DEFAULT_ALIASES.darwin
+  return DEFAULT_ALIASES.default
+}
+
+const platformWhitelist = () => {
+  if (process.platform === 'win32') return DEFAULT_WHITELIST.win32
+  if (process.platform === 'darwin') return DEFAULT_WHITELIST.darwin
+  return DEFAULT_WHITELIST.default
+}
+
+export interface KeyValueEntry {
+  key: string
+  value: string
+}
+
+export interface CommandTimeoutEntry {
+  key: string
+  value: number
+}
+
+export interface SuperuserEntry {
   platform: string
   userId: string
 }
 
 export interface Config {
-  sessionScope?: 'channel' | 'user'
-  enableSessionTimeout?: boolean
-  sessionTimeout?: number
-  root?: string
+  /** Shell 或可执行文件路径。 */
   shell?: string
+  /** 会话范围：按用户或按频道。 */
+  sessionScope?: 'user' | 'channel'
+  /** Shell 起始目录，相对于 Koishi 根目录。 */
+  root?: string
+
+  /** 是否启用空闲超时。 */
+  enableSessionTimeout?: boolean
+  /** 空闲多少分钟后关闭会话。 */
+  sessionTimeout?: number
+  /** 最多同时保留的会话数。 */
+  maxSessions?: number
+  /** 每会话最多排队的命令数，0 表示不排队。 */
+  queueLimit?: number
+
+  /** 命令别名。 */
+  aliases?: KeyValueEntry[]
+  /** 单条命令的超时毫秒数，0 表示不超时。 */
   timeout?: number
+  /** 超时后的处理方式。 */
+  onTimeout?: 'restart' | 'interrupt'
+  /** 按命令覆盖超时毫秒数。 */
+  commandTimeouts?: CommandTimeoutEntry[]
+  /** 命令无输出时的心跳间隔秒数，0 表示关闭。 */
+  heartbeatInterval?: number
+
+  /** 平台支持时是否合并为转发消息。 */
+  mergeForward?: boolean
+  /** 是否移除 ANSI 控制序列。 */
+  stripAnsi?: boolean
+  /** 单条消息最大字符数，0 表示平台默认值。 */
+  chunkSize?: number
+  /** 聊天中展示的最大字符数，0 表示不截断。 */
   maxOutputLength?: number
-  forwardOutput?: boolean
-  aliases?: { key: string; value: string; }[]
-  baseAuthority?: number
+  /** stdout 与 stderr 的合计字节上限。 */
+  maxOutputBytes?: number
+
+  /** 非超级用户执行命令所需的最低 authority。 */
+  baseAuthority?: 1 | 2 | 3 | 4
+  /** 非超级用户可执行的命令白名单。 */
   whitelist?: { command: string }[]
-  superuserWhitelist?: Superuser[]
+  /** 不受白名单、命令链与限流限制的超级用户。 */
+  superuserWhitelist?: SuperuserEntry[]
+
+  /** 是否把执行记录写入 info 日志。 */
+  auditLog?: boolean
+  /** 限流窗口秒数，0 表示关闭。 */
+  rateLimitWindow?: number
+  /** 窗口内最多执行次数，0 表示不限制。 */
+  rateLimitMax?: number
+
+  /** 默认输出编码，auto 表示自动探测。 */
   defaultEncoding?: string
-  commandEncodings?: { key:string; value: string; }[]
+  /** 按命令覆盖输出编码。 */
+  commandEncodings?: KeyValueEntry[]
+
+  /** 追加或覆盖子进程环境变量。 */
+  env?: Record<string, string>
+  /** 是否继承 Koishi 进程的全部环境变量。 */
+  inheritEnv?: boolean
+  /** 启动时是否清理已退出实例留下的 Shell 进程。 */
+  cleanupOrphans?: boolean
+
+  /** 是否输出调试日志。 */
   debug?: boolean
 }
 
-const aliasSchema = Schema.object({
-  key: Schema.string().description('别名').required(),
-  value: Schema.string().description('原始命令').required(),
-})
+export type ResolvedConfig = Required<Config>
 
-const encodingSchema = Schema.object({
-  key: Schema.string().description('命令').required(),
-  value: Schema.string().description('编码').required(),
-})
-
-export const Config = Schema.intersect([
+export const Config: Schema<Config> = Schema.intersect([
   Schema.object({
-    sessionScope: Schema.union([
-      Schema.const('channel').description('频道共享'),
-      Schema.const('user').description('用户私有'),
-    ]).role('radio')
-      .description('**会话模式**：`用户私有`模式下，每个用户的 `cd` 等操作不会互相影响。')
-      .default('user'),
-    enableSessionTimeout: Schema.boolean().description('**启用会话超时**：关闭时，会话将不会自动终止。').default(true),
-    sessionTimeout: Schema.number().role('slider').min(1).max(60).step(1).default(5)
-      .description('**会话超时 (分钟)**：会话在此时间内无操作将被自动终止。'),
-  }).description('会话设置'),
-
-  Schema.object({
-    root: Schema.string().description('**初始工作目录**：命令执行的初始路径。').default('').role('directory'),
     shell: Schema.union([
-      Schema.const('cmd.exe').description('Windows CMD'),
-      Schema.const('powershell.exe').description('Windows PowerShell'),
-      Schema.const('bash').description('Linux/WSL Bash'),
-      Schema.const('pwsh').description('PowerShell Core'),
-      Schema.string().description('自定义路径')
-    ]).description('**执行程序 (Shell)**：执行命令所用的程序。').default(process.platform === 'win32' ? 'cmd.exe' : 'bash'),
-  }).description('基础设置'),
+      Schema.const('cmd.exe').description('Windows 命令提示符'),
+      Schema.const('powershell.exe').description('Windows PowerShell 5.x'),
+      Schema.const('pwsh').description('PowerShell 7+'),
+      Schema.const('pwsh.exe').description('PowerShell 7+（Windows）'),
+      Schema.const('bash').description('Bash'),
+      Schema.const('sh').description('POSIX sh'),
+      Schema.const('zsh').description('Zsh'),
+      Schema.const('fish').description('Fish'),
+      Schema.string().description('自定义可执行文件路径'),
+    ])
+      .default(defaultShell())
+      .description('**执行程序**<br>Shell 或可执行文件路径；默认按平台选择。'),
+    sessionScope: Schema.union([
+      Schema.const('user').description('每个用户独立会话'),
+      Schema.const('channel').description('同频道共享会话'),
+    ])
+      .role('radio')
+      .default('user')
+      .description('**会话范围**<br>按用户独立或按频道共享。'),
+    root: Schema.string()
+      .role('directory')
+      .default('')
+      .description(
+        '**起始目录**<br>相对 Koishi 根目录；留空使用根目录。不是沙箱。',
+      ),
+  }).description('基础'),
 
   Schema.object({
-    timeout: Schema.number().description('**命令超时 (毫秒)**：单条命令的最长运行时间。').default(Time.minute).min(0).max(Time.hour * 2).step(1000),
-    maxOutputLength: Schema.number().description('**最大输出长度**：返回消息的最大字符数，用于防止意外情况下的内存溢出或刷屏。设置为 0 则无限制。超长消息在合并转发模式下会被自动分片。').default(16384).min(0).max(65536).step(1024),
-    forwardOutput: Schema.boolean().description('**合并转发输出**：开启后，命令结果将以合并转发的形式发送。超长消息会自动分片。').default(true),
-  }).description('执行设置'),
-
-  Schema.object({
-    aliases: Schema.array(aliasSchema)
-      .description('**命令别名**：为长命令或常用命令创建快捷方式。')
-      .default([
-        { key: 'll', value: 'ls -alF' }, { key: 'ls', value: 'ls --color=auto' },
-        { key: 'update', value: 'git pull' },
-        { key: 'ip', value: 'ipconfig' }, { key: 'ports', value: 'netstat -an' },
-        { key: 'ps', value: 'tasklist' }, { key: '..', value: 'cd ..' },
-      ])
-      .role('table'),
-  }).description('别名设置'),
-
-  Schema.object({
-    baseAuthority: Schema.number().description('**基础权限**：非超级用户使用本插件所需的最低权限，请配合admin插件进行管理，普通用户权限等级默认为1。').min(1).max(4).step(1).default(4),
-    whitelist: Schema.array(Schema.object({
-      command: Schema.string().description('命令'),
-    }))
-      .description('**命令白名单**：非超级用户仅可执行此列表中的命令。')
+    aliases: Schema.array(
+      Schema.object({
+        key: Schema.string().required().description('别名'),
+        value: Schema.string().required().description('展开后的命令'),
+      }),
+    )
       .role('table')
-      .default(['ping', 'echo', 'npm', 'yarn', 'pnpm', 'git', 'ls', 'dir', 'cd', 'ipconfig', 'ifconfig', 'netstat', 'tracert', 'traceroute', 'tasklist', 'whoami'].map(command => ({ command }))),
-    superuserWhitelist: Schema.array(Schema.object({
-      platform: Schema.string().description('平台名称 (例: onebot, qq)').required(),
-      userId: Schema.string().description('用户 ID').required(),
-    })).description('**超级用户**：列表中的用户将无视所有限制，执行任意命令。'),
-  }).description('安全设置'),
+      .default(platformAliases())
+      .description('**命令别名**<br>值可用 {args} 占位。'),
+  }).description('别名'),
+
+  Schema.object({
+    enableSessionTimeout: Schema.boolean()
+      .default(true)
+      .description('**空闲超时**<br>空闲时自动关闭会话。'),
+    sessionTimeout: Schema.number()
+      .min(1)
+      .max(1440)
+      .step(1)
+      .default(30)
+      .description('**空闲分钟数**<br>空闲超过该时长后关闭会话。'),
+    maxSessions: Schema.number()
+      .min(1)
+      .max(100)
+      .step(1)
+      .default(10)
+      .description('**会话上限**<br>最多同时保留的会话数；超出后拒绝新建。'),
+    queueLimit: Schema.number()
+      .min(0)
+      .max(20)
+      .step(1)
+      .default(3)
+      .description('**排队上限**<br>同一会话最多排队的命令数；0 表示不排队。'),
+  }).description('会话'),
+
+  Schema.object({
+    timeout: Schema.number()
+      .min(0)
+      .max(2 * 60 * 60 * 1000)
+      .step(1000)
+      .default(60 * 1000)
+      .description('**命令超时（毫秒）**<br>0 表示不超时；超时行为由 onTimeout 决定。'),
+    onTimeout: Schema.union([
+      Schema.const('restart').description('重启会话（推荐）'),
+      Schema.const('interrupt').description('发送 Ctrl+C（实验性）'),
+    ])
+      .role('radio')
+      .default('restart')
+      .description('**超时处理**<br>restart 重建会话；interrupt 可能造成输出错位。'),
+    commandTimeouts: Schema.array(
+      Schema.object({
+        key: Schema.string().required().description('命令'),
+        value: Schema.natural().required().description('超时毫秒数，0 表示不超时'),
+      }),
+    )
+      .role('table')
+      .default([])
+      .description('**按命令超时**<br>覆盖全局 timeout；0 表示不超时。'),
+    heartbeatInterval: Schema.number()
+      .min(0)
+      .max(300)
+      .step(1)
+      .default(0)
+      .description('**心跳间隔（秒）**<br>命令无输出时发送进度提示；0 表示关闭。'),
+  }).description('执行'),
+
+  Schema.object({
+    mergeForward: Schema.boolean()
+      .default(true)
+      .description(
+        '**合并转发**<br>平台支持时将长输出合并为转发消息；不支持时回退纯文本。',
+      ),
+    stripAnsi: Schema.boolean()
+      .default(true)
+      .description('**清理控制序列**<br>移除 ANSI 颜色与光标控制字符。'),
+    chunkSize: Schema.number()
+      .min(0)
+      .max(10000)
+      .step(100)
+      .default(0)
+      .description(
+        '**分段长度**<br>单条消息最大字符数；0 使用平台默认值，实际不超过平台上限。',
+      ),
+    maxOutputLength: Schema.number()
+      .min(0)
+      .max(1024 * 1024)
+      .step(1024)
+      .default(16384)
+      .description(
+        '**展示字符上限**<br>聊天正文最多保留多少字符；超出部分截断并提示。0 表示不截断。',
+      ),
+    maxOutputBytes: Schema.number()
+      .min(4096)
+      .max(8 * 1024 * 1024)
+      .step(1024)
+      .default(1024 * 1024)
+      .description(
+        '**原始字节上限**<br>stdout + stderr 的合计上限；超出后终止命令并重启会话。',
+      ),
+  }).description('输出'),
+
+  Schema.object({
+    baseAuthority: Schema.union([
+      Schema.const(1).description('所有用户'),
+      Schema.const(2).description('authority ≥ 2'),
+      Schema.const(3).description('authority ≥ 3'),
+      Schema.const(4).description('仅管理员（推荐）'),
+    ])
+      .role('radio')
+      .default(4)
+      .description('**最低权限**<br>非超级用户执行命令所需的最低 authority。'),
+    whitelist: Schema.array(
+      Schema.object({
+        command: Schema.string().required().description('允许的命令'),
+      }),
+    )
+      .role('table')
+      .default(platformWhitelist().map((command) => ({ command })))
+      .description(
+        '**命令白名单**<br>只匹配命令首词；留空表示不限制单条命令。',
+      ),
+    superuserWhitelist: Schema.array(
+      Schema.object({
+        platform: Schema.string().required().description('平台名'),
+        userId: Schema.string().required().description('用户 ID'),
+      }),
+    )
+      .role('table')
+      .default([])
+      .description('**超级用户**<br>不受白名单、命令链与限流限制。'),
+  }).description('权限'),
+
+  Schema.object({
+    auditLog: Schema.boolean()
+      .default(true)
+      .description(
+        '**审计日志**<br>在 info 日志记录用户、命令、退出码与耗时；不记录输出。',
+      ),
+    rateLimitWindow: Schema.number()
+      .min(0)
+      .max(3600)
+      .step(1)
+      .default(60)
+      .description('**限流窗口（秒）**<br>统计命令次数的窗口；0 表示关闭限流。'),
+    rateLimitMax: Schema.number()
+      .min(0)
+      .max(1000)
+      .step(1)
+      .default(10)
+      .description('**窗口内上限**<br>窗口内允许的最大命令数；0 表示不限制。'),
+  }).description('限流与审计'),
 
   Schema.object({
     defaultEncoding: Schema.union([
-      ...recommendedEncodingsWithOptions.map(opt => Schema.const(opt.value).description(`${opt.value} - ${opt.desc}`)),
-      Schema.string().description('手动输入其他编码')
-    ]).description('**默认编码**：解码命令输出的默认格式。').default('utf8'),
-    commandEncodings: Schema.array(encodingSchema)
-      .description('**特定命令编码**：为部分命令（尤其是Windows下的）指定编码，以解决乱码问题。')
+      Schema.const('auto').description('自动探测（推荐）'),
+      ...ENCODING_OPTIONS.map((encoding) =>
+        Schema.const(encoding).description(encoding),
+      ),
+      Schema.string().description('自定义编码'),
+    ])
+      .default('auto')
+      .description(
+        '**默认编码**<br>auto 自动探测；Windows 探测代码页，其他平台用 UTF-8。',
+      ),
+    commandEncodings: Schema.array(
+      Schema.object({
+        key: Schema.string().required().description('命令'),
+        value: Schema.string().required().description('编码'),
+      }),
+    )
       .role('table')
-      .default([
-        { key: 'ping', value: 'gbk' }, { key: 'ipconfig', value: 'gbk' },
-        { key: 'netstat', value: 'gbk' }, { key: 'tracert', 'value': 'gbk' },
-        { key: 'dir', value: 'gbk' }, { key: 'tasklist', value: 'gbk' },
-        { key: 'echo', value: 'gbk' }, { key: 'cd', value: 'gbk' },
-        { key: 'yarn', value: 'utf8' }, { key: 'npm', 'value': 'utf8' }, { 'key': 'pnpm', 'value': 'utf8' },
-      ]),
-  }).description('编码设置'),
+      .default(DEFAULT_COMMAND_ENCODINGS)
+      .description('**按命令编码**<br>覆盖默认编码；仅个别命令乱码时配置。'),
+  }).description('编码'),
 
   Schema.object({
-    debug: Schema.boolean().default(false).description('**调试模式**：在 Koishi 日志中输出详细的插件运行步骤，便于排查问题。')
-  }).description('调试设置'),
-]) as Schema<Config>
+    env: Schema.dict(Schema.string().role('secret'))
+      .default({})
+      .description(
+        '**追加环境变量**<br>追加或覆盖子进程变量；默认继承范围不变。',
+      ),
+    inheritEnv: Schema.boolean()
+      .default(false)
+      .description(
+        '**继承全部环境变量**<br>继承 Koishi 进程的全部变量；可能暴露密钥。',
+      ),
+    cleanupOrphans: Schema.boolean()
+      .default(false)
+      .description(
+        '**清理残留进程**<br>启动时清理已退出实例留下的 Shell 进程。',
+      ),
+  }).description('环境'),
+
+  Schema.object({
+    debug: Schema.boolean()
+      .default(false)
+      .description('**调试日志**<br>记录命令、会话与 cwd 细节；生产环境关闭。'),
+  }).description('调试'),
+])
+
+function numberOr(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min) {
+    return fallback
+  }
+  return Math.min(value, max)
+}
+
+export function resolveConfig(
+  config: Config,
+  logger?: LoggerLike,
+): ResolvedConfig {
+  const defaultEncoding = (config.defaultEncoding ?? 'auto').trim() || 'auto'
+
+  const baseAuthority =
+    config.baseAuthority === 1 ||
+    config.baseAuthority === 2 ||
+    config.baseAuthority === 3 ||
+    config.baseAuthority === 4
+      ? config.baseAuthority
+      : 4
+
+  return {
+    shell: config.shell || defaultShell(),
+    sessionScope: config.sessionScope === 'channel' ? 'channel' : 'user',
+    root: config.root ?? '',
+    aliases: config.aliases ?? platformAliases(),
+    enableSessionTimeout: config.enableSessionTimeout !== false,
+    sessionTimeout: numberOr(config.sessionTimeout, 30, 1, 1440),
+    maxSessions: numberOr(config.maxSessions, 10, 1, 100),
+    queueLimit: numberOr(config.queueLimit, 3, 0, 20),
+    timeout: numberOr(config.timeout, 60 * 1000, 0, 2 * 60 * 60 * 1000),
+    onTimeout: config.onTimeout === 'interrupt' ? 'interrupt' : 'restart',
+    commandTimeouts: config.commandTimeouts ?? [],
+    heartbeatInterval: numberOr(config.heartbeatInterval, 0, 0, 300),
+    mergeForward: config.mergeForward ?? true,
+    stripAnsi: config.stripAnsi !== false,
+    chunkSize: numberOr(config.chunkSize, 0, 0, 10000),
+    maxOutputLength: numberOr(config.maxOutputLength, 16384, 0, 1024 * 1024),
+    maxOutputBytes: numberOr(
+      config.maxOutputBytes,
+      1024 * 1024,
+      4096,
+      8 * 1024 * 1024,
+    ),
+    baseAuthority,
+    whitelist: config.whitelist ?? platformWhitelist().map((command) => ({ command })),
+    superuserWhitelist: config.superuserWhitelist ?? [],
+    auditLog: config.auditLog !== false,
+    rateLimitWindow: numberOr(config.rateLimitWindow, 60, 0, 3600),
+    rateLimitMax: numberOr(config.rateLimitMax, 10, 0, 1000),
+    defaultEncoding,
+    commandEncodings: config.commandEncodings ?? DEFAULT_COMMAND_ENCODINGS,
+    env: config.env ?? {},
+    inheritEnv: config.inheritEnv === true,
+    cleanupOrphans: config.cleanupOrphans === true,
+    debug: config.debug === true,
+  }
+}

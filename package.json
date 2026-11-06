@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-shell-pro",
   "description": "通过指令在服务器执行终端命令的插件。",
-  "version": "1.0.4",
+  "version": "2.0.0",
   "homepage": "https://github.com/YuzuharaYuka/koishi-plugin-shell-pro",
   "repository": {
     "type": "git",
@@ -19,16 +19,19 @@
     "plugin",
     "powershell",
     "terminal",
+    "shell",
     "encoding",
     "cmd",
     "exec"
   ],
+  "scripts": {
+    "test": "node --test -r esbuild-register test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
   "dependencies": {
-    "iconv-lite": "^0.7.0",
-    "uuid": "^11.1.0"
+    "iconv-lite": "^0.7.1"
   },
   "peerDependencies": {
-    "@koishijs/plugin-admin": "*",
     "koishi": "^4.18.7"
   }
 }

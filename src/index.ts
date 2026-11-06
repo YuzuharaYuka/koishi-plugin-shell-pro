@@ -1,49 +1,29 @@
-// src/index.ts
-import { Context } from 'koishi' 
-import { Config } from './config'
+import type { Context } from 'koishi'
+import { Config, resolveConfig } from './config'
+import { LOGGER_NAME, PLUGIN_NAME, TEXT } from './constants'
+import { registerShellCommands } from './handlers/shell'
+import { Executor } from './services/executor'
+import { SessionManager } from './services/session-manager'
 
-import { SessionManager } from './session'
-import { Executor } from './executor'
-import * as commands from './commands'
-
-export * from './config'
-
-declare module 'koishi' {
-  interface Context {
-    executor: Executor
-    sessionManager: SessionManager
-  }
-}
-
-export const name = 'shell-pro-interactive'
-
+export const name = PLUGIN_NAME
 export const inject = ['database']
-export const using = ['admin']
+export { Config }
+export const usage = TEXT.usage
 
-export const usage = `
-### 基础用法
+export function apply(ctx: Context, config: Config): void {
+  const logger = ctx.logger(LOGGER_NAME)
+  const resolved = resolveConfig(config, logger)
 
-基础语法为 \`shell <command>\`
+  if (resolved.inheritEnv) logger.warn(`[安全] ${TEXT.envWarning}`)
+  if (resolved.timeout === 0) logger.warn(`[执行] ${TEXT.noTimeoutWarning}`)
+  if (resolved.whitelist.length === 0) logger.warn(`[安全] ${TEXT.emptyWhitelistWarning}`)
+  if (resolved.baseAuthority <= 2) logger.warn(`[安全] ${TEXT.lowAuthorityWarning}`)
+  if (resolved.debug) logger.warn(`[调试] ${TEXT.debugWarning}`)
 
-- **执行简单命令**: \`shell echo hello\`
-- **查看当前IP (Windows)**: \`shell ip\` (使用了内置别名)
-- **返回上一级目录**: \`shell ..\` (使用了内置别名)
-- **结束当前会话**: \`shell exit\`
+  const manager = new SessionManager(ctx, resolved, logger)
+  const executor = new Executor(ctx, manager, resolved, logger)
 
----
+  registerShellCommands(ctx, manager, executor, resolved, logger)
 
-### ⚠️ 安全警告 
-
-本插件给予了 Koishi 用户在服务器上执行命令的能力，配置不当将带来 **安全风险**。为了服务器安全，请 **务必** 在插件配置中：
-
-1.  **配置「命令白名单」**: 只允许安全可信任的命令。
-2.  **谨慎添加「超级用户」**: 列表中的用户将 **无视所有限制**，可以执行任意命令。
-3.  **设置合理的「基础权限」**: 配合admin插件使用。建议设置为 3 或 4，以防止普通用户（权限等级通常为 1）意外触发。
-
-`
-
-export function apply(ctx: Context, config: Config) {
-  ctx.plugin(SessionManager, config)
-  ctx.plugin(Executor, config)
-  ctx.plugin(commands, config)
+  ctx.on('dispose', () => manager.dispose())
 }

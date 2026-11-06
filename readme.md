@@ -1,100 +1,199 @@
-# Koishi-Plugin-Shell-Pro
+# koishi-plugin-shell-pro
 
-[![npm](https://img.shields.io/npm/v/koishi-plugin-shell-pro?style=flat-square)](https://www.npmjs.com/package/koishi-plugin-shell-pro)
+在聊天中执行服务器命令，并为每个用户或频道保留一个 Shell 会话。`cd`、环境变量和命令历史会在多次调用间保持。
 
-通过指令在服务器执行终端命令的插件。
+> **安全提示**：插件不是沙箱。Shell 以 Koishi 进程权限运行，请限制 `baseAuthority`、`whitelist` 与 `superuserWhitelist`。
 
----
-
-## 主要特性
-
--   **交互式持久会话**:
-    为每个用户或频道创建独立的 Shell 进程。 `cd` 等命令会真实地改变当前工作目录，会话状态将被保留，直到超时或手动执行 `exit`。
-
--   **输出系统**:
-    -   默认使用**合并转发**来发送命令结果。
-    -   **处理超长消息**，当单条输出内容过长时，会自动分割成多个子消息节点。
-    -   **拆分转发消息**，当输出内容庞大时，会自动拆分为多条合并转发消息发送，确保消息总能成功送达。
-
--   **别名系统**:
-    为常用或复杂的命令创建快捷方式，提高效率。插件已内置 `..` (cd ..), `ip` (ipconfig) 等常用别名，也可以在配置中自由扩展。
-
--   **安全管理**:
-    通过**三层权限**——基础权限、命令白名单和超级用户——来控制命令的执行权限，保障服务器安全。
-
--   **可自定义**:
-    支持自定义 Shell 程序路径、初始工作目录、特定命令的输出编码（解决乱码问题）以及会话超时策略等，适应各种使用场景。
-
----
-
-## 安装与使用
-
-1.  在 Koishi 插件市场搜索 `shell-pro` 并安装。
-2.  前往插件配置页，仔细阅读并配置**安全设置**。
-
-**基础指令:**
+## 安装
 
 ```bash
-# 基础语法
-shell <command>
-
-# 查看当前目录文件 (Linux)
-shell ls -alF
-
-# 查看网络配置 (Windows, 使用了内置别名)
-shell ip
-
-# 返回上一级目录 (使用了内置别名)
-shell ..
-
-# 手动关闭当前会话
-shell exit
+yarn add koishi-plugin-shell-pro
 ```
 
----
-
-## 安全指南
-
-本插件给予了 Koishi 用户在服务器上执行命令的能力，配置不当将带来 **极高的安全风险**。为了您的服务器安全，请 **务必** 在插件配置中：
-
-1.  **配置「命令白名单」**: 只允许安全可信任的命令。
-2.  **谨慎添加「超级用户」**: 列表中的用户将 **无视所有限制**，可以执行任意命令。
-3.  **设置合理的「基础权限」**: 配合admin插件使用。建议设置为 3 或 4，以防止普通用户（权限等级通常为 1）意外触发。
-
----
-
-## 配置示例
-
-```
-    # [推荐] 用户模式可避免多人在同一频道互相干扰
-    sessionScope: user
-    # [推荐] 启用会话超时，防止进程累积
-    enableSessionTimeout: true
-    sessionTimeout: 5 # 5 分钟无操作则自动关闭
-
-    # [推荐] 将基础权限设置为机器人管理员级别
+```yaml
+plugins:
+  shell-pro:
     baseAuthority: 4
-
-    # [示例] 命令白名单，只允许明确指定的安全命令
-    whitelist:
-      - command: ping
-
-    # [示例] 超级用户，不受任何限制 (请谨慎添加)
-    superuserWhitelist:
-      - platform: onebot      # 平台名称，如 onebot, qq
-        userId: '123456789' # 你的用户 ID
-
-    # [示例] 命令别名，简化常用操作
-    aliases:
-      - key: update
-        value: git pull
-      - key: '..'
-        value: cd ..
-
-    # [示例] 为 Windows 下的命令指定编码，防止乱码
-    commandEncodings:
-      - key: ping
-        value: gbk
-      - key: ipconfig
-        value: gbk
 ```
+
+需要 `database` 服务，用于读取用户 `authority`。
+
+## 指令
+
+| 指令 | 说明 | 权限 |
+| --- | --- | --- |
+| `shell <命令>` | 执行命令 | `authority >= baseAuthority` 或超级用户 |
+| `shell.exit` | 关闭当前会话 | 同上 |
+| `shell.list` | 查看活跃会话 | 管理员或超级用户 |
+| `shell.kill <会话或PID>` | 关闭指定会话 | 管理员或超级用户 |
+| `shell.killall` | 关闭全部会话 | 管理员或超级用户 |
+| `shell.history [数量]` | 查看当前会话记录，默认 10 条 | 会话所属用户 |
+
+非超级用户只能执行单条命令，并受白名单限制；白名单为空时不限制。超级用户不受白名单、命令链与限流限制。
+
+```text
+shell git status
+shell cd /path/to/project
+shell npm run build
+shell.history 5
+```
+
+别名值可用 `{args}` 接收参数：
+
+```yaml
+aliases:
+  - key: gs
+    value: git status {args}
+```
+
+## 配置
+
+### 基础
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `shell` | 平台默认 | Shell 或可执行文件；可选 `cmd.exe`、`powershell.exe`、`pwsh`、`bash`、`sh`、`zsh`、`fish` 或绝对路径 |
+| `sessionScope` | `user` | `user` 每人独立；`channel` 同频道共享 |
+| `root` | 空 | 起始目录，相对 Koishi 根目录；不是沙箱 |
+
+### 别名
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `aliases` | 平台默认 | `{ key, value }` 列表；`value` 可用 `{args}` |
+
+### 会话
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enableSessionTimeout` | `true` | 是否启用空闲关闭 |
+| `sessionTimeout` | `30` | 空闲分钟数，1–1440 |
+| `maxSessions` | `10` | 最多会话数，1–100 |
+| `queueLimit` | `3` | 每会话排队上限；`0` 表示不排队 |
+
+### 执行
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `timeout` | `60000` | 单条命令超时毫秒数；`0` 表示不超时 |
+| `onTimeout` | `restart` | `restart` 重启会话；`interrupt` 发送 Ctrl+C（实验性） |
+| `commandTimeouts` | `[]` | `{ key, value }` 列表；按命令覆盖超时，`0` 表示不超时 |
+| `heartbeatInterval` | `0` | 无输出时的心跳间隔秒数；`0` 表示关闭 |
+
+### 输出
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `mergeForward` | `true` | 支持的平台合并为转发消息；否则纯文本分段 |
+| `chunkSize` | `0` | 单条消息字符上限；`0` 使用平台默认，实际不超过平台上限 |
+| `maxOutputLength` | `16384` | 聊天展示字符上限；`0` 表示不截断 |
+| `maxOutputBytes` | `1048576` | stdout + stderr 合计字节上限；超限终止命令并重启会话 |
+| `stripAnsi` | `true` | 移除 ANSI 颜色与光标控制序列 |
+
+### 权限
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `baseAuthority` | `4` | 非超级用户执行命令所需的最低 authority |
+| `whitelist` | 平台默认 | 非超级用户可执行的命令；只匹配首词 |
+| `superuserWhitelist` | `[]` | `{ platform, userId }` 列表；不受白名单、命令链与限流限制 |
+
+### 限流与审计
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `rateLimitWindow` | `60` | 限流窗口秒数；`0` 表示关闭 |
+| `rateLimitMax` | `10` | 窗口内最多执行次数；`0` 表示不限制 |
+| `auditLog` | `true` | 记录用户、命令、退出码与耗时；不记录输出 |
+
+### 编码
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `defaultEncoding` | `auto` | `auto` 自动探测；Windows 探测代码页，macOS/Linux 用 UTF-8 |
+| `commandEncodings` | 平台默认 | `{ key, value }` 列表；按命令覆盖编码 |
+
+### 环境
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `env` | `{}` | 追加或覆盖子进程环境变量；默认继承范围不变 |
+| `inheritEnv` | `false` | 继承 Koishi 进程的全部环境变量；可能暴露密钥 |
+| `cleanupOrphans` | `false` | 启动时清理已退出实例留下的 Shell 进程 |
+
+### 调试
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `debug` | `false` | 记录命令、会话与 cwd 细节 |
+
+## 输出上限
+
+`maxOutputLength` 与 `maxOutputBytes` 作用不同：
+
+- `maxOutputLength` 只控制聊天中显示的字符数。超出后截断并提示，命令继续执行。用于防止刷屏。
+- `maxOutputBytes` 控制内存：stdout 与 stderr 的合计字节数超过后，插件截断输出、终止命令并重启会话。默认 1 MB；机器内存紧张时可调低，构建或日志较多时可调高。
+
+## 限流与审计
+
+`rateLimitWindow` 与 `rateLimitMax` 组成滑动窗口限流：例如 `60` 秒内最多 `10` 次。限流按会话（用户或频道）统计，只作用于非超级用户。`0` 表示关闭对应限制。
+
+`auditLog` 在 info 日志中记录用户、脱敏后的命令、退出码与耗时，不记录命令输出。用于追踪执行记录；如果命令本身包含敏感信息，可关闭。
+
+## 环境变量
+
+默认只传递 `PATH`、`HOME`、`TEMP` 等基础变量，并补充 `NO_COLOR=1`、`GIT_PAGER=cat` 等非交互设置。`env` 用于追加或覆盖：
+
+```yaml
+env:
+  JAVA_HOME: D:\Java\jdk-21
+  HTTP_PROXY: http://127.0.0.1:7890
+  NO_PROXY: localhost,127.0.0.1
+```
+
+`env` 不会改变默认继承范围。需要完整继承 Koishi 环境时设置 `inheritEnv: true`，这会把数据库密码、API Key 等一并交给 Shell。配置面板会隐藏 `env` 的值，但子进程仍能读取；隐藏只影响展示，不改变权限。
+
+## 超时与不超时
+
+- `timeout: 0`：所有命令都不超时。
+- `commandTimeouts`：按命令覆盖，优先级更高；`0` 表示该命令不超时。
+
+```yaml
+timeout: 60000
+commandTimeouts:
+  - key: npm
+    value: 0
+  - key: git
+    value: 300000
+```
+
+默认 `onTimeout: restart`：超时后返回已捕获的输出，然后终止整棵进程树并重建会话。`interrupt` 只发送 Ctrl+C，程序不响应时仍可能输出错位。
+
+## 编码
+
+Windows 原生工具通常按控制台 OEM 代码页输出；macOS/Linux 通常使用 UTF-8。插件会自动探测 Windows 代码页。仍有个别命令乱码时，用 `commandEncodings` 指定，例如 `ping` 使用 `gbk`。`chcp 65001` 不会改变已启动工具的输出编码。
+
+## 平台
+
+- Windows：默认 `cmd.exe`，可选 `powershell.exe`、`pwsh`、Git Bash。
+- macOS：默认 `zsh`，可选 `bash`、`sh`。
+- Linux：默认 `bash`，可选 `sh`、`zsh`、`fish`。
+
+默认 Shell、别名、白名单与编码按**运行 Koishi 的主机**选择，不按聊天平台选择。显式配置优先。
+
+## 从 1.x 迁移
+
+- 版本变为 `2.0.0`，插件名统一为 `shell-pro`。
+- `encoding` 已移除，改用 `defaultEncoding`。
+- `forwardOutput` 已移除，改用 `mergeForward`。
+- 新增 `chunkSize`，控制单条消息的最大字符数。
+- 默认超时处理改为 `restart`：超时后会话会重建。
+- 默认不继承全部环境变量；需要旧行为时设置 `inheritEnv: true`。
+- 移除 `uuid` 与 `@koishijs/plugin-admin` 依赖。
+
+## 已知限制
+
+- `root` 不是文件系统沙箱。
+- 不支持 PTY，`vim`、`top` 等全屏交互程序无法正常使用。
+- 合并转发目前只在 OneBot 适配器启用。
+- `onTimeout: interrupt` 依赖程序响应 Ctrl+C，可能仍有输出错位。
