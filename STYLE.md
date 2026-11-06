@@ -98,8 +98,9 @@ echo <end>
 
 ## 转发
 
-- 只有 `FORWARD_SUPPORTED_PLATFORMS`（当前为 OneBot）且 `mergeForward` 开启时使用 `h('message', { forward: true }, ...)`；其他情况一律纯文本分段。
-- `chunkSize` 为 0 时使用平台默认上限；非 0 时取它与平台上限的较小值，不能突破平台上限。
+- `FORWARD_SUPPORTED_PLATFORMS`（当前为 OneBot）且 `mergeForward` 开启时始终使用 `h('message', { forward: true }, ...)`，短输出也走转发；其他情况一律纯文本分段。
+- `chunkSize` 只决定何时拆段，不决定是否转发；为 0 时使用平台默认上限，非 0 时取它与平台上限的较小值，不能突破平台上限。
+- 每 99 段合并为一条转发消息，超过 99 段继续发送下一条。
 - 合并转发失败时从已发送位置回退逐条，避免重复发送。
 - 分片长度按平台上限，不产生空片；片间保留间隔。
 

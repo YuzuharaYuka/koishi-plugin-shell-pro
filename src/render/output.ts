@@ -79,6 +79,10 @@ export function splitText(text: string, limit: number): string[] {
   return chunks
 }
 
+function withChunkHeader(text: string, index: number, total: number): string {
+  return total > 1 ? `${TEXT.chunk(index + 1, total)}\n\n${text}` : text
+}
+
 /**
  * 实际分段长度：配置值为 0 时用平台默认值；否则取配置值与平台上限的较小值。
  * 平台上限始终优先，避免配置过大仍然触发平台字数限制。
@@ -97,11 +101,6 @@ export async function sendResult(
 ): Promise<void> {
   const text = formatResult(result, config)
   const limit = resolveChunkLimit(session.platform, config.chunkSize)
-  if (text.length <= limit) {
-    await safeSend(session, text, logger)
-    return
-  }
-
   const chunks = splitText(text, limit)
   const canForward =
     config.mergeForward && FORWARD_SUPPORTED_PLATFORMS.includes(session.platform)
@@ -110,6 +109,11 @@ export async function sendResult(
     const sent = await sendForward(session, chunks, logger)
     if (sent >= chunks.length) return
     await sendPlainText(session, chunks, logger, sent)
+    return
+  }
+
+  if (chunks.length === 1) {
+    await safeSend(session, text, logger)
     return
   }
 
@@ -128,11 +132,7 @@ async function sendPlainText(
   start: number,
 ): Promise<void> {
   for (let index = start; index < chunks.length; index += 1) {
-    await safeSend(
-      session,
-      `${TEXT.chunk(index + 1, chunks.length)}\n\n${chunks[index]}`,
-      logger,
-    )
+    await safeSend(session, withChunkHeader(chunks[index], index, chunks.length), logger)
     if (index < chunks.length - 1) await sleep(PLAIN_CHUNK_DELAY)
   }
 }
@@ -159,7 +159,7 @@ async function sendForward(
         h(
           'message',
           botUser,
-          h.text(`${TEXT.chunk(index + offset + 1, chunks.length)}\n\n${chunk}`),
+          h.text(withChunkHeader(chunk, index + offset, chunks.length)),
         ),
       )
       await session.send(h('message', { forward: true }, ...nodes))

@@ -6,13 +6,15 @@ export const HISTORY_LIMIT = 50
 export const MAX_COMMAND_LENGTH = 4096
 export const COMMAND_PREVIEW_LENGTH = 200
 
-export const MAX_CHUNKS_PER_FORWARD = 4
+// QQ 合并转发单条最多 99 条消息；按平台上限分组，避免拆成大量小转发。
+export const MAX_CHUNKS_PER_FORWARD = 99
 export const FORWARD_GROUP_DELAY = 500
 export const FORWARD_SUPPORTED_PLATFORMS = ['onebot']
-export const DEFAULT_CHUNK_LIMIT = 3500
+export const DEFAULT_CHUNK_LIMIT = 3000
 
 export const PLATFORM_CHUNK_LIMITS: Record<string, number> = {
-  onebot: 3500,
+  // QQ/OneBot 单条消息约 3000 字；取平台表而不是运行时探测。
+  onebot: 3000,
   telegram: 3800,
   discord: 1900,
   kook: 1900,

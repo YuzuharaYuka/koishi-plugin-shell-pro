@@ -84,11 +84,13 @@ aliases:
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `mergeForward` | `true` | 支持的平台合并为转发消息；否则纯文本分段 |
-| `chunkSize` | `0` | 单条消息字符上限；`0` 使用平台默认，实际不超过平台上限 |
+| `mergeForward` | `true` | 支持的平台始终合并转发；否则纯文本分段 |
+| `chunkSize` | `0` | 自动分段阈值；`0` 使用平台默认，实际不超过平台上限 |
 | `maxOutputLength` | `16384` | 聊天展示字符上限；`0` 表示不截断 |
 | `maxOutputBytes` | `1048576` | stdout + stderr 合计字节上限；超限终止命令并重启会话 |
 | `stripAnsi` | `true` | 移除 ANSI 颜色与光标控制序列 |
+
+在支持的平台上，开启 `mergeForward` 后短输出也会走合并转发；`chunkSize` 只决定何时拆段，不影响是否转发。每 99 段合并为一条转发消息，超过 99 段继续发送下一条。
 
 ### 权限
 
@@ -186,7 +188,7 @@ Windows 原生工具通常按控制台 OEM 代码页输出；macOS/Linux 通常�
 - 版本变为 `2.0.0`，插件名统一为 `shell-pro`。
 - `encoding` 已移除，改用 `defaultEncoding`。
 - `forwardOutput` 已移除，改用 `mergeForward`。
-- 新增 `chunkSize`，控制单条消息的最大字符数。
+- 新增 `chunkSize`，控制自动分段的字符阈值。
 - 默认超时处理改为 `restart`：超时后会话会重建。
 - 默认不继承全部环境变量；需要旧行为时设置 `inheritEnv: true`。
 - 移除 `uuid` 与 `@koishijs/plugin-admin` 依赖。

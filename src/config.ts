@@ -218,7 +218,7 @@ export const Config: Schema<Config> = Schema.intersect([
     mergeForward: Schema.boolean()
       .default(true)
       .description(
-        '**合并转发**<br>平台支持时将长输出合并为转发消息；不支持时回退纯文本。',
+        '**合并转发**<br>平台支持时始终合并转发；按分段长度拆分。',
       ),
     stripAnsi: Schema.boolean()
       .default(true)
@@ -229,7 +229,7 @@ export const Config: Schema<Config> = Schema.intersect([
       .step(100)
       .default(0)
       .description(
-        '**分段长度**<br>单条消息最大字符数；0 使用平台默认值，实际不超过平台上限。',
+        '**分段长度**<br>自动分段的字符阈值；0 使用平台默认值，实际不超过平台上限。',
       ),
     maxOutputLength: Schema.number()
       .min(0)
